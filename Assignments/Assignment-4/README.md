@@ -497,22 +497,21 @@ I used exactly this in Task 8, Drill 4 (`511e306` reverts `a25c971`).
 ---
 
 # Problems faced
+1. Slow Internet: Argo CD could not download the Git repository due to slow internet. I solved this by switching to a better network.
 
-**1. Argo CD could not clone my repository (Task 3).** The root stayed `Unknown` with `context deadline exceeded`. The repo-server log showed `git fetch ... failed timeout after 1m30s`. My module repo is about 35 MB (screenshots from earlier work) and my connection measured 17–40 KB/s, so the first clone could not finish in time. I added two bootstrap patches with longer timeouts (`ARGOCD_EXEC_TIMEOUT=60m`, repo-server timeouts 3600 s), committed and re-applied them, and restarted the controller and API server. The connection still dropped mid-download (`early EOF`), so in the end I moved to a better network, and the clone finished in about a minute. Later fetches are small.
+2. Secret File Location: I initially saved the password file in the wrong folder. I moved it to the correct folder before committing it to Git.
 
-**2. Plaintext saved in the wrong place (Task 4).** My first `dev.env` was saved in the `Assignment-4` folder instead of `secrets-plain/`, where `.gitignore` does not cover it, and the sealed files came out empty. I moved it into `secrets-plain/` before any `git add` and sealed again. Nothing was committed.
+3. Username Conflict: An old username was found in Git history, so I created new usernames and generated the secrets again.
 
-**3. Username already in history (Task 4).** The history search found `taskuser` in my Assignment 1–3 commits. I changed to new users `tt_dev_owner` and `tt_stg_owner` before any database existed, then re-sealed.
+4. Database Connection: The backend could not connect because the database passwords did not match. I corrected the passwords and restarted the backend.
 
-**4. Backend could not log in to the database (Task 5).** The backend stayed `0/1` with `28P01 password authentication failed`. By comparing fingerprints of the Secret keys (never the values) I found that `DB_PASSWORD` and `POSTGRES_PASSWORD` were different in both environments: I had typed the two lines differently. I now store each password **once** and generate both lines from it. I re-sealed, updated the existing dev database user with `ALTER USER`, and restarted the backend Pod. The wave gate helped here: the frontend and smoke test never started against the broken backend.
+5. Resource Limits: The smoke test failed to meet the minimum CPU and memory requirements, so I increased them.
 
-**5. Smoke test resources (Task 5).** The brief's listing uses 10m CPU and 16Mi memory, but my Assignment 2 LimitRange has a minimum of 50m and 64Mi. I used 50m and 64Mi so the Job would be admitted.
+6. Missing Logs Tab: The reviewer could not see the logs because some Kubernetes resources were not allowed in the project settings. I updated the permissions.
 
-**6. No LOGS tab for the reviewer (Task 6).** Even after the logs rule, the UI showed no LOGS tab. Through the API I found that Argo CD hides child objects whose kind the project does not allow. My `dso202` whitelist only listed the chart's kinds, so the Pods and ReplicaSets were hidden. I added `ReplicaSet` and `Pod` to the whitelist with a comment.
+7. Login Error: Argo CD login failed because I entered multiple commands together. I solved it by logging in separately.
 
-**7. Login after the rebuild (Task 9).** `argocd login` failed because I pasted all the commands at once and the password prompt read the next line. Logging in on its own worked.
-
-**8. Missing release images (Task 7).** The tutor's `1.1` images were not on Docker Hub, so Task 7 is still pending.
+8. Missing Release Images: Task 7 could not be completed because the required version 1.1 images were not available on Docker Hub.
 
 # Conclusion
 From this assignment, I learned how GitOps works and how Argo CD helps manage Kubernetes applications using Git instead of applying commands manually. I also learned about automated syncing, self-healing, access control and keeping passwords secure using Sealed Secrets. The challenges I faced helped me understand how to troubleshoot problems using logs and fix them properly. Overall, I learned how GitOps makes application deployment more organised, secure and reliable
