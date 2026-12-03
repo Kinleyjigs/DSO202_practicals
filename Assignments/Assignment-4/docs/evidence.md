@@ -349,6 +349,50 @@ Both files are `kind: SealedSecret`, name `tasktracker-credentials`, namespaces 
 
 *Mistake found and corrected:* on the first attempt the dev values were saved to `Assignment-4/dev.env` (not git-ignored) instead of `secrets-plain/dev.env`, and the sealed outputs were empty. The file was moved into `secrets-plain/` before any `git add`, and sealing was repeated. Nothing was committed (verified by the history search in 4.4).
 
+### 4.3 Platform layer delivered from Git (steps 5–6)
+
+Screenshot: [`screenshots/13.png`](screenshots/13.png)
+
+`platform/dev/`, `platform/staging/` and `argocd/applications/platform-{dev,staging}.yaml` were committed (`4b9a9f0`). The root created both platform Applications in wave -1, after the controller (wave -2) was Healthy.
+
+```text
+$ kubectl get applications -n argocd
+NAME               SYNC STATUS   HEALTH STATUS
+platform-dev       Synced        Healthy
+platform-staging   Synced        Healthy
+root               Synced        Healthy
+sealed-secrets     Synced        Healthy
+$ kubectl get namespaces | grep dso202
+dso202-dev           Active   104s
+dso202-staging       Active   104s
+$ kubectl get sealedsecret -n dso202-dev
+NAME                      STATUS   SYNCED   AGE
+tasktracker-credentials            True     103s
+$ kubectl get sealedsecret -n dso202-staging
+NAME                      STATUS   SYNCED   AGE
+tasktracker-credentials            True     103s
+$ kubectl describe secret tasktracker-credentials -n dso202-dev      # Data section
+DB_PASSWORD:        19 bytes
+DB_USER:            8 bytes
+POSTGRES_PASSWORD:  19 bytes
+POSTGRES_USER:      8 bytes
+$ kubectl describe secret tasktracker-credentials -n dso202-staging  # Data section
+DB_PASSWORD:        23 bytes
+DB_USER:            8 bytes
+POSTGRES_PASSWORD:  23 bytes
+POSTGRES_USER:      8 bytes
+$ kubectl get resourcequota,limitrange -n dso202-dev
+NAME                         REQUEST                                                 LIMIT
+resourcequota/dso202-quota   pods: 0/10, requests.cpu: 0/2, requests.memory: 0/2Gi   limits.cpu: 0/4, limits.memory: 0/4Gi
+NAME                           CREATED AT
+limitrange/dso202-limitrange   2026-12-03T17:39:13Z
+$ kubectl get role,rolebinding -n dso202-staging
+role.rbac.authorization.k8s.io/tasktracker-viewer
+rolebinding.rbac.authorization.k8s.io/tasktracker-viewer-binding   Role/tasktracker-viewer
+```
+
+The Secret `tasktracker-credentials` exists in both namespaces with the four keys, created by the controller from the SealedSecrets (`SYNCED True`); the different password lengths confirm dev and staging differ.
+
 ## Task 5
 
 ## Task 6
