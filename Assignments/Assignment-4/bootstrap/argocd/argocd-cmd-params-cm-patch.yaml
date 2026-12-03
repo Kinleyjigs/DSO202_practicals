@@ -6,7 +6,7 @@
 #               for the repo server. Default is 60 s.
 # Why         : Found in Task 3. This assignment lives in the module repository
 #               DSO202_practicals (about 37 MB, mostly screenshots). On a slow
-#               connection its first clone takes several minutes, so the
+#               connection (measured 17-37 KB/s) its first clone takes ~35 minutes, so the
 #               controller gave up with "context deadline exceeded" and the root
 #               Application stayed "Unknown". Later fetches are incremental and fast.
 # Note        : These keys are read at start-up, so after changing them the
@@ -17,5 +17,5 @@ kind: ConfigMap
 metadata:
   name: argocd-cmd-params-cm
 data:
-  controller.repo.server.timeout.seconds: "600"
-  server.repo.server.timeout.seconds: "600"
+  controller.repo.server.timeout.seconds: "3600"
+  server.repo.server.timeout.seconds: "3600"
