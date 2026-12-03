@@ -53,3 +53,12 @@ spec:
     # The PostSync smoke-test hook (Task 5, Listing 13).
     - group: batch
       kind: Job
+    # Added in Task 6: not rendered by the chart (the Deployment and Job
+    # controllers create them), but Argo CD hides child objects whose kind the
+    # project does not permit. Without these two entries the Pods were missing
+    # from the resource tree, so the UI offered no LOGS tab even after the
+    # reviewer was granted 'logs, get'.
+    - group: apps
+      kind: ReplicaSet
+    - group: ""
+      kind: Pod
