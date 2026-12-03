@@ -515,11 +515,4 @@ I used exactly this in Task 8, Drill 4 (`511e306` reverts `a25c971`).
 **8. Missing release images (Task 7).** The tutor's `1.1` images were not on Docker Hub, so Task 7 is still pending.
 
 # Conclusion
-
-Before this assignment I deployed things by typing commands myself. Now I understand a different way of working: I describe what I want in Git, and Argo CD makes the cluster match it. After the first setup I didn't need to `kubectl apply` my app anymore. I just committed and pushed, and the change showed up in the cluster about a minute later. That felt strange at first, but it also felt much safer, because every change now has a history.
-
-The drills made the GitOps ideas real for me. When I scaled the dev backend by hand, it went back to 1 in a few seconds, so I saw that Git is the boss, not me. In staging the same change was only reported, which showed me how a manual sync works as a gate before something goes live. Deleting a file and watching the object disappear, and seeing Argo CD refuse a ResourceQuota my project didn't allow, taught me that the rules are enforced no matter who makes the commit.
-
-I also learned how to keep passwords in Git without exposing them. With Sealed Secrets I can commit an encrypted file safely, but I now understand that the sealing key is the one thing I must never lose, and that one wrong line in a secret file can stop the whole app.
-
-Honestly, most of my learning came from things going wrong: my slow internet stopping Argo CD from downloading the repo, two password lines that didn't match, and a logs tab that was hidden by my own security settings. Each time, reading the logs told me what was wrong, and I fixed it through Git instead of patching the cluster by hand. The best moment was deleting the whole cluster and getting everything back in about six minutes from just my repository and one key. That is when GitOps really made sense to me.
+From this assignment, I learned how GitOps works and how Argo CD helps manage Kubernetes applications using Git instead of applying commands manually. I also learned about automated syncing, self-healing, access control and keeping passwords secure using Sealed Secrets. The challenges I faced helped me understand how to troubleshoot problems using logs and fix them properly. Overall, I learned how GitOps makes application deployment more organised, secure and reliable
