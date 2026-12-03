@@ -52,7 +52,166 @@ sealed-secrets/sealed-secrets   2.19.3          0.39.1          Helm chart for t
 
 Result: `argocd` v3.5.6 and `kubeseal` 0.40.0 match section 3.1; the pinned chart **2.20.0** (controller 0.40.0) is available.
 
+### 1.2 Chart contract (C1–C11)
+
+| # | Requirement | Where it is satisfied (file → key) |
+|---|---|---|
+| C1 | Image repository and tag are values per tier | `values.yaml` → `database.image`, `backend.image`, `frontend.image` (`repository`, `tag`); templates use `include "tasktracker.image" .Values.<tier>.image` only; `values.schema.json` rejects `latest`/`stable`/`master`/`HEAD` |
+| C2 | Per-tier config from values | `values.yaml` → `<tier>.extraEnv` (map), rendered by `_helpers.tpl` → `tasktracker.extraEnv`; shared settings in `templates/configmap.yaml` from values |
+| C3 | Chart never renders a Secret; `existingSecret` | Assignment 3 `secret.yaml` removed; `values.yaml` → `existingSecret: tasktracker-credentials`; used in `db-deployment.yaml` (`secretKeyRef`) and `backend-deployment.yaml` (`envFrom.secretRef`); set in both `environments/*/values.yaml` |
+| C4 | Readiness probes on all tiers | `db-deployment.yaml` → `readinessProbe.exec` (`pg_isready`); `backend-deployment.yaml` → `readinessProbe.httpGet /api/status`; `frontend-deployment.yaml` → `readinessProbe.httpGet /` |
+| C5 | Sync waves db 0, backend 1, frontend 2 | `metadata.annotations.argocd.argoproj.io/sync-wave` in `db-deployment.yaml`, `db-service.yaml`, `db-pvc.yaml` ("0"), `backend-*.yaml` ("1"), `frontend-*.yaml` ("2") |
+| C6 | `progressDeadlineSeconds: 120` | `backend-deployment.yaml` and `frontend-deployment.yaml` → `spec.progressDeadlineSeconds` |
+| C7 | Requests and limits on every container | `values.yaml` → `<tier>.resources` (required by `values.schema.json`), rendered unconditionally into each container |
+| C8 | No Namespace / ResourceQuota / LimitRange / Role / RoleBinding | Assignment 3 `governance.yaml` removed; these now live in `platform/<env>/quota-and-limits.yaml` and `platform/<env>/rbac.yaml` |
+| C9 | Ingress disabled by default | The chart has no Ingress template |
+| C10 | Frontend NodePort, port is a value | `frontend-service.yaml` → `type`/`nodePort` from `frontend.service`; `environments/dev/values.yaml` → `30080`, `environments/staging/values.yaml` → `30081` |
+| C11 | `helm lint` / `helm template` succeed for both environments | Output below |
+
+Other changes from Assignment 3: the Helm test Pod (`templates/tests/`) was removed because the smoke-test Job (Task 5) replaces it and Argo CD would otherwise have to whitelist `Pod`; `environment` now allows `dev`/`staging`. Assignment 2 contained no Role/RoleBinding, so `platform/<env>/rbac.yaml` (read-only `tasktracker-viewer` Role bound to group `dso202-developers`) was written for this assignment.
+
+### 1.3 helm lint (both environments) and rendered kinds
+
+Screenshot: [`screenshots/2.png`](screenshots/2.png)
+
+```text
+$ helm lint charts/tasktracker -f environments/dev/values.yaml
+==> Linting charts/tasktracker
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+$ helm lint charts/tasktracker -f environments/staging/values.yaml
+==> Linting charts/tasktracker
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+$ helm template tasktracker charts/tasktracker -f environments/dev/values.yaml | grep '^kind:' | sort | uniq -c
+   1 kind: ConfigMap
+   3 kind: Deployment
+   1 kind: PersistentVolumeClaim
+   3 kind: Service
+```
+
+Rendered kinds (needed for the Task 3 whitelist): ConfigMap, Deployment, PersistentVolumeClaim, Service. The `Job` from the Task 5 smoke test is added later. No Secret, Namespace, ResourceQuota, LimitRange, Role or RoleBinding is rendered (C3, C8).
+
+### 1.4 Cluster creation
+
+Screenshots: [`screenshots/3.png`](screenshots/3.png) (creation), [`screenshots/4.png`](screenshots/4.png) (nodes Ready)
+
+The clusters left from earlier work (`dso202`, which held host port 30080, and `kind`) were deleted first.
+
+```text
+$ kind get clusters
+dso202
+kind
+$ kind delete cluster --name dso202
+Deleted nodes: ["dso202-worker2" "dso202-worker" "dso202-control-plane"]
+$ kind delete cluster --name kind
+Deleted nodes: ["kind-control-plane"]
+$ kind create cluster --name dso202-gitops --config cluster/kind-cluster.yaml
+Creating cluster "dso202-gitops" ...
+ ✓ Ensuring node image (kindest/node:v1.36.1)
+ ✓ Preparing nodes
+ ✓ Writing configuration
+ ✓ Starting control-plane
+ ✓ Installing CNI
+ ✓ Installing StorageClass
+ ✓ Joining worker nodes
+Set kubectl context to "kind-dso202-gitops"
+$ kubectl config current-context
+kind-dso202-gitops
+$ kubectl get nodes
+NAME            STATUS   ROLES           AGE   VERSION
+control-plane   Ready    control-plane   65s   v1.36.1
+worker-node-1   Ready    <none>          56s   v1.36.1
+worker-node-2   Ready    <none>          56s   v1.36.1
+$ docker ps --filter name=dso202-gitops --format '{{.Names}}   {{.Ports}}'
+dso202-gitops-control-plane   127.0.0.1:30080->30080/tcp, 127.0.0.1:64000->6443/tcp
+dso202-gitops-worker2
+dso202-gitops-worker
+```
+
+Host port **30080** is mapped on the control-plane node.
+
 ## Task 2
+
+### 2.1 Render check (before applying)
+
+Screenshot: [`screenshots/5.png`](screenshots/5.png)
+
+```text
+$ kubectl kustomize bootstrap/argocd | grep -E '^kind: (Deployment|StatefulSet)' | sort | uniq -c
+   6 kind: Deployment
+   1 kind: StatefulSet
+$ kubectl kustomize bootstrap/argocd | grep 'image:' | sort -u
+        image: ghcr.io/dexidp/dex:v2.45.1
+        image: public.ecr.aws/docker/library/redis:8.2.3-alpine
+        image: quay.io/argoproj/argocd:v3.5.6
+```
+
+All 59 namespaced objects render into `argocd`. No image comes from Docker Hub; Argo CD is pinned to `v3.5.6`.
+
+### 2.2 Server-side apply, Pods and CRDs
+
+Screenshot: [`screenshots/6.png`](screenshots/6.png)
+
+```text
+$ kubectl apply -k bootstrap/argocd --server-side --force-conflicts
+$ kubectl wait --for=condition=Available deployment --all -n argocd --timeout=600s
+$ kubectl rollout status statefulset/argocd-application-controller -n argocd --timeout=600s
+$ kubectl get pods -n argocd
+NAME                                                READY   STATUS    RESTARTS   AGE
+argocd-application-controller-0                     1/1     Running   0          16m
+argocd-applicationset-controller-58bb5c7479-t4v8z   1/1     Running   0          16m
+argocd-dex-server-dd6b85d9c-2dtn5                   1/1     Running   0          16m
+argocd-notifications-controller-6b85c65458-4stnx    1/1     Running   0          16m
+argocd-redis-869b85489d-nrpj4                       1/1     Running   0          16m
+argocd-repo-server-5bf66565cd-hx9sd                 1/1     Running   0          16m
+argocd-server-7474bb8f76-jpwxl                      1/1     Running   0          16m
+$ kubectl get crd | grep argoproj.io
+applications.argoproj.io      2026-12-03T15:16:10Z
+applicationsets.argoproj.io   2026-12-03T15:16:11Z
+appprojects.argoproj.io       2026-12-03T15:16:11Z
+```
+
+Seven Pods `Running`; the three Argo CD CRDs exist.
+
+### 2.3 Sign-in and local settings
+
+Screenshots: [`screenshots/7.png`](screenshots/7.png) (settings and versions), [`screenshots/8.png`](screenshots/8.png) (UI after sign-in as `admin`)
+
+```text
+$ kubectl port-forward svc/argocd-server -n argocd 8080:443     # separate terminal
+$ argocd admin initial-password -n argocd                        # value not recorded
+$ argocd login localhost:8080 --username admin --insecure
+$ kubectl get configmap argocd-cm -n argocd -o yaml | grep -E 'timeout.reconciliation|accounts.reviewer|health.argoproj.io_Application'
+  accounts.reviewer: login
+  resource.customizations.health.argoproj.io_Application: |
+  timeout.reconciliation: 60s
+  timeout.reconciliation.jitter: 10s
+$ argocd version
+argocd: v3.5.6+c2b1e30
+  BuildDate: 2026-10-20T19:01:52Z
+  GitCommit: c2b1e3017e2cec86b122172e861dcd026453ae44
+  GitTreeState: clean
+  GoVersion: go1.26.10
+  Compiler: gc
+  Platform: darwin/arm64
+argocd-server: v3.5.6
+  BuildDate: 2026-10-20T18:33:20Z
+  GitCommit: c2b1e3017e2cec86b122172e861dcd026453ae44
+  GitTreeState: clean
+  GitTag: v3.5.6
+  GoVersion: go1.26.10
+  Compiler: gc
+  Platform: linux/arm64
+  Kustomize Version: v5.8.1 2026-02-09T16:15:27Z
+  Helm Version: v4.2.1+gd591a19
+  Kubectl Version: v0.36.1
+  Jsonnet Version: v0.22.0
+```
+
+All three `argocd-cm` settings from Listing 4 are present; client and server are both v3.5.6.
 
 ## Task 3
 
