@@ -589,6 +589,42 @@ $ argocd --argocd-context reviewer proj get platform
 
 The reviewer sees only the two `dso202` Applications (not `root`, `sealed-secrets` or `platform-*`), may read but not sync, may not read logs, and is denied the `platform` project — exactly the policy in `bootstrap/argocd/argocd-rbac-cm-patch.yaml` with `policy.default: ""`.
 
+In the private browser window as `reviewer`, the panel of the backend Deployment offered only **SUMMARY** and **EVENTS** — no LOGS tab ([`screenshots/26.png`](screenshots/26.png)).
+
+### 6.3 Logs granted by one committed rule (step 4)
+
+In `bootstrap/argocd/argocd-rbac-cm-patch.yaml` the line `p, reviewer, logs, get, dso202/*, allow` was uncommented and committed (`21a105f`). This ConfigMap belongs to the hand-applied bootstrap layer, not to the root Application, so the commit alone changes nothing; the bootstrap layer was re-applied:
+
+Screenshot: [`screenshots/27.png`](screenshots/27.png)
+
+```text
+$ kubectl apply -k bootstrap/argocd --server-side --force-conflicts
+$ kubectl get cm argocd-rbac-cm -n argocd -o jsonpath='{.data.policy\.csv}' | grep '^ *p,'
+    p, reviewer, applications, get, dso202/*, allow
+    p, reviewer, projects, get, dso202, allow
+    p, reviewer, logs, get, dso202/*, allow
+$ argocd --argocd-context reviewer account can-i get logs 'dso202/*'
+yes
+```
+
+(The API server was restarted with `kubectl rollout restart deployment argocd-server -n argocd`, which ended the port-forward; it was started again.)
+
+**Finding: the UI still showed no LOGS tab.** The API resource tree explained why:
+
+```text
+GET /api/v1/applications/sealed-secrets/resource-tree   -> kinds: ..., Deployment, ReplicaSet, Pod, ...
+GET /api/v1/applications/tasktracker-dev/resource-tree  -> kinds: Service, Deployment, ConfigMap, PersistentVolumeClaim, Job
+```
+
+Argo CD hides child objects whose kind the Application's project does not permit. The `dso202` whitelist named only the kinds the chart renders, so the ReplicaSets and Pods created by the Deployment controller were filtered out, and the UI's log viewer has no Pod to read from. `ReplicaSet` and `Pod` were added to `argocd/projects/dso202.yaml` with a comment and delivered by the root Application from Git. Afterwards the reviewer's LOGS tab shows the backend output ([`screenshots/28.png`](screenshots/28.png)):
+
+```text
+[db] connected
+[server] listening on :8080
+```
+
+Trade-off: the project could now also deploy a bare Pod or ReplicaSet from the chart; both are namespaced and still confined to `dso202-dev`/`dso202-staging`, and no cluster-scoped, quota or RBAC kind was added.
+
 ## Task 7
 
 ## Task 8
