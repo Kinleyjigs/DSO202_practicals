@@ -553,6 +553,42 @@ Staging frontend through `kubectl port-forward -n dso202-staging svc/tasktracker
 
 ## Task 6
 
+### 6.1 Account and password (steps 1–2)
+
+```text
+$ argocd account list
+NAME      ENABLED  CAPABILITIES
+admin     true     login
+reviewer  true     login
+$ argocd account update-password --account reviewer
+```
+
+Two attempts failed before it succeeded, each with a clear server-side message: `current password does not match` (wrong admin password typed; retrieved again with `argocd admin initial-password -n argocd`) and `new password does not match the following expression: ^.{8,32}$` (Argo CD requires 8–32 characters).
+
+### 6.2 Permissions of the reviewer before the logs rule (step 3)
+
+Screenshot: [`screenshots/25.png`](screenshots/25.png); UI in a private window: [`screenshots/26.png`](screenshots/26.png)
+
+```text
+$ argocd login localhost:8080 --username reviewer --insecure --name reviewer
+'reviewer:login' logged in successfully
+Context 'reviewer' updated
+$ argocd --argocd-context reviewer app list
+NAME                        CLUSTER                         NAMESPACE       PROJECT  STATUS  HEALTH   SYNCPOLICY  ...  TARGET
+argocd/tasktracker-dev      https://kubernetes.default.svc  dso202-dev      dso202   Synced  Healthy  Auto-Prune  ...  main
+argocd/tasktracker-staging  https://kubernetes.default.svc  dso202-staging  dso202   Synced  Healthy  Manual      ...  v1.0.0
+$ argocd --argocd-context reviewer account can-i get applications 'dso202/*'
+yes
+$ argocd --argocd-context reviewer account can-i sync applications 'dso202/*'
+no
+$ argocd --argocd-context reviewer account can-i get logs 'dso202/*'
+no
+$ argocd --argocd-context reviewer proj get platform
+{"level":"fatal","msg":"rpc error: code = PermissionDenied desc = permission denied: projects, get, platform, sub: reviewer, ..."}
+```
+
+The reviewer sees only the two `dso202` Applications (not `root`, `sealed-secrets` or `platform-*`), may read but not sync, may not read logs, and is denied the `platform` project — exactly the policy in `bootstrap/argocd/argocd-rbac-cm-patch.yaml` with `policy.default: ""`.
+
 ## Task 7
 
 ## Task 8
