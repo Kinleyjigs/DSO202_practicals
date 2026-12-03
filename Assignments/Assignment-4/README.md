@@ -516,10 +516,10 @@ I used exactly this in Task 8, Drill 4 (`511e306` reverts `a25c971`).
 
 # Conclusion
 
-In this assignment I moved the Task Tracker from "I run a command" to GitOps. Argo CD installed from pinned files pulls every change from Git: dev follows `main` automatically, and staging only moves when I promote a tag and sync by hand. The drills showed the four principles in the running system:
-- self-heal reverts drift in dev;
-- staging only reports drift;
-- removing a file prunes the object;
-- the project refuses kinds it does not allow.
+Before this assignment I deployed things by typing commands myself. Now I understand a different way of working: I describe what I want in Git, and Argo CD makes the cluster match it. After the first setup I didn't need to `kubectl apply` my app anymore. I just committed and pushed, and the change showed up in the cluster about a minute later. That felt strange at first, but it also felt much safer, because every change now has a history.
 
-Credentials live in Git only as SealedSecrets, and deleting the whole cluster and rebuilding it from the repository plus one backed-up key took about six minutes to a working app. The hardest parts were not the YAML but the real-world problems: a slow network, a mistyped secret, and a UI feature hidden by my own least-privilege rules. Each was diagnosed from logs and fixed through Git.
+The drills made the GitOps ideas real for me. When I scaled the dev backend by hand, it went back to 1 in a few seconds, so I saw that Git is the boss, not me. In staging the same change was only reported, which showed me how a manual sync works as a gate before something goes live. Deleting a file and watching the object disappear, and seeing Argo CD refuse a ResourceQuota my project didn't allow, taught me that the rules are enforced no matter who makes the commit.
+
+I also learned how to keep passwords in Git without exposing them. With Sealed Secrets I can commit an encrypted file safely, but I now understand that the sealing key is the one thing I must never lose, and that one wrong line in a secret file can stop the whole app.
+
+Honestly, most of my learning came from things going wrong: my slow internet stopping Argo CD from downloading the repo, two password lines that didn't match, and a logs tab that was hidden by my own security settings. Each time, reading the logs told me what was wrong, and I fixed it through Git instead of patching the cluster by hand. The best moment was deleting the whole cluster and getting everything back in about six minutes from just my repository and one key. That is when GitOps really made sense to me.
