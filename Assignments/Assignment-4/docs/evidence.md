@@ -393,6 +393,41 @@ rolebinding.rbac.authorization.k8s.io/tasktracker-viewer-binding   Role/tasktrac
 
 The Secret `tasktracker-credentials` exists in both namespaces with the four keys, created by the controller from the SealedSecrets (`SYNCED True`); the different password lengths confirm dev and staging differ.
 
+*Re-seal:* a pre-check showed the username `taskuser` already appears in the history of Assignments 1–3 (the Assignment 3 chart had `username: taskuser`), so the step-7 search for it would not be empty. Before any database was created, the users were changed to environment-specific names that were never committed (`tt_dev_owner`, `tt_stg_owner` — usernames are not secret), both files were re-sealed and committed (`a86468b`). After the root picked up the commit:
+
+```text
+$ kubectl describe secret tasktracker-credentials -n dso202-dev | grep USER
+DB_USER:            12 bytes
+POSTGRES_USER:      12 bytes
+$ kubectl describe secret tasktracker-credentials -n dso202-staging | grep USER
+DB_USER:            12 bytes
+POSTGRES_USER:      12 bytes
+```
+
+### 4.4 No plaintext in Git (step 7)
+
+Screenshot: [`screenshots/14.png`](screenshots/14.png)
+
+Each distinct credential value was searched for in the **entire history of all branches**. The value is read from the git-ignored input file, so it never appears on screen or in this document. Keys tested: dev `DB_USER`, dev `DB_PASSWORD`, staging `DB_USER`, staging `DB_PASSWORD` (the `POSTGRES_*` values are identical to the `DB_*` values).
+
+```text
+$ for e in dev staging; do for k in DB_USER DB_PASSWORD; do
+    echo "== $e $k: searching all history"
+    git log -p --all -S"$(grep "^$k=" secrets-plain/$e.env | cut -d= -f2-)" | head
+  done; done
+== dev DB_USER: searching all history
+== dev DB_PASSWORD: searching all history
+== staging DB_USER: searching all history
+== staging DB_PASSWORD: searching all history
+$ git status --short --ignored .
+!! secrets-plain/
+$ ls -l ~/dso202-keys/
+-rw-------  1 yontenkinleytenzin  staff  7088  3 Dec 23:26 sealing-key.backup.yaml
+$ rm secrets-plain/*.env
+```
+
+Every search printed nothing: no credential value exists in any commit. The plaintext inputs were then deleted; the values are kept outside the computer's repositories.
+
 ## Task 5
 
 ## Task 6
