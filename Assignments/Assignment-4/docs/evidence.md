@@ -722,3 +722,26 @@ tasktracker-staging   Synced        Healthy
 **Result:** prediction held. The AppProject is enforced at sync time, whoever commits: the workload chart cannot create a quota (or a Role, Namespace, ...) and so cannot loosen its own limits. Staging stayed `Synced`/`Healthy` throughout because its revision is the immutable tag `v1.0.0`; a change on `main` cannot reach it without a promotion. Recovery was a `git revert`, which keeps both the faulty commit and its undo in history.
 
 ## Task 9
+
+## Task 10 (bonus) — chart and values from separate sources
+
+Screenshot: [`screenshots/36.png`](screenshots/36.png)
+
+`argocd/applications/tasktracker-dev.yaml` now uses `sources:` (which replaces `source:`): source 1 is the chart, source 2 has no `path` and only `ref: values`, so the values file is addressed as `$values/...` **relative to the repository root**. Committed in `1a78e82` and delivered by the root Application.
+
+```text
+$ argocd app get tasktracker-dev
+Sources:
+- Repo:             https://github.com/Kinleyjigs/DSO202_practicals.git
+  Target:           main
+  Path:             Assignments/Assignment-4/charts/tasktracker
+  Helm Values:      $values/Assignments/Assignment-4/environments/dev/values.yaml
+- Repo:             https://github.com/Kinleyjigs/DSO202_practicals.git
+  Target:           main
+  Ref:              values
+Sync Policy:        Automated (Prune)
+Sync Status:        Synced to main
+Health Status:      Healthy
+```
+
+**When separating the sources is useful.** A platform team publishes the chart and pins it to a reviewed release (for example `targetRevision: v1.2.0`, or a chart version in a Helm repository), while each application team keeps its environment values in its own configuration repository that follows `main`. Teams can then change replicas, image tags or feature settings without being able to modify templates, and a chart upgrade is a single deliberate `targetRevision` change that is tested in dev before the same pinned chart is used everywhere. It also keeps the large application-source repository out of the deployment path: Argo CD would only need to clone the small configuration repository for frequent value changes.
