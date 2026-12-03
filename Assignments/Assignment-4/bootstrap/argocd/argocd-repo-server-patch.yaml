@@ -1,0 +1,24 @@
+# =====================================================================
+# File        : bootstrap/argocd/argocd-repo-server-patch.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit IV 4.2 - Argo CD configuration (repo server)
+# Purpose     : Raises the time limit for git commands run by the repo server
+#               from the 90 s default to 10 minutes.
+# Why         : Found in Task 3: the repo-server log showed
+#               "`git fetch origin --tags --force --prune` failed timeout after 1m30s"
+#               while cloning the 37 MB DSO202_practicals repository over a slow
+#               connection. Every retry started from scratch and failed again.
+# =====================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-repo-server
+spec:
+  template:
+    spec:
+      containers:
+        - name: argocd-repo-server
+          env:
+            # Strategic merge: added to the upstream env list (merged by name).
+            - name: ARGOCD_EXEC_TIMEOUT
+              value: "10m"

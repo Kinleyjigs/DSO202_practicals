@@ -26,3 +26,7 @@ resources:
 patches:
   - path: argocd-cm-patch.yaml
   - path: argocd-rbac-cm-patch.yaml
+  # Added in Task 3: longer timeouts so the first clone of the (large) module
+  # repository can finish on a slow connection. See each file's header.
+  - path: argocd-cmd-params-cm-patch.yaml
+  - path: argocd-repo-server-patch.yaml

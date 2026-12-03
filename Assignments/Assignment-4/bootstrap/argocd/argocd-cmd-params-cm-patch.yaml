@@ -1,0 +1,21 @@
+# =====================================================================
+# File        : bootstrap/argocd/argocd-cmd-params-cm-patch.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit IV 4.2 - Argo CD configuration (component parameters)
+# Purpose     : Lets the application controller and the API server wait longer
+#               for the repo server. Default is 60 s.
+# Why         : Found in Task 3. This assignment lives in the module repository
+#               DSO202_practicals (about 37 MB, mostly screenshots). On a slow
+#               connection its first clone takes several minutes, so the
+#               controller gave up with "context deadline exceeded" and the root
+#               Application stayed "Unknown". Later fetches are incremental and fast.
+# Note        : These keys are read at start-up, so after changing them the
+#               controller and server must be restarted (see README).
+# =====================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+data:
+  controller.repo.server.timeout.seconds: "600"
+  server.repo.server.timeout.seconds: "600"
