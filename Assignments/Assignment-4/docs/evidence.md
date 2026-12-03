@@ -723,6 +723,117 @@ tasktracker-staging   Synced        Healthy
 
 ## Task 9
 
+*Order note:* Task 9 was performed before Task 7 because the release images `sarojsanyasi/dso202-{frontend,backend}:1.1` were not yet published on Docker Hub (only `1.0` was listed). Everything Task 7 needs is in Git, so it runs unchanged on the rebuilt cluster.
+
+### 9.1 Before (step 1)
+
+Screenshot: [`screenshots/37.png`](screenshots/37.png)
+
+```text
+$ kubectl get secret -n sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key -o yaml > ~/dso202-keys/sealing-key.backup.yaml
+$ chmod 600 ~/dso202-keys/sealing-key.backup.yaml
+$ ls -l ~/dso202-keys/
+-rw-------  1 yontenkinleytenzin  staff  7088  4 Dec 02:33 sealing-key.backup.yaml
+$ kubectl get applications -n argocd        # all six Synced / Healthy, staging at v1.0.0
+```
+
+### 9.2 Destroy and recreate (step 2)
+
+Screenshot: [`screenshots/38.png`](screenshots/38.png)
+
+```text
+$ date
+Fri  4 Dec 2026 02:34:39 +06
+$ kind delete cluster --name dso202-gitops
+Deleted nodes: ["dso202-gitops-control-plane" "dso202-gitops-worker2" "dso202-gitops-worker"]
+$ kind create cluster --name dso202-gitops --config cluster/kind-cluster.yaml
+Set kubectl context to "kind-dso202-gitops"
+$ kubectl get nodes          # three nodes, Ready after ~30 s
+$ kubectl get ns             # default, kube-*, local-path-storage only — no Argo CD, no application
+```
+
+### 9.3 Restore the key before the controller exists (step 3)
+
+Screenshot: [`screenshots/39.png`](screenshots/39.png)
+
+```text
+$ kubectl create namespace sealed-secrets
+$ grep -v -E '^\s+(resourceVersion|uid|creationTimestamp):' ~/dso202-keys/sealing-key.backup.yaml | kubectl apply -f -
+$ kubectl get secret -n sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key
+NAME                      TYPE                DATA   AGE
+sealed-secrets-key...     kubernetes.io/tls   2      ...
+```
+
+(The server-set fields are stripped in the pipe, so the documented `resourceVersion`/`uid` error does not occur and the backup file itself is not edited or displayed.)
+
+### 9.4 The same two bootstrap steps, then wave order (steps 4–5)
+
+Screenshot: [`screenshots/40.png`](screenshots/40.png)
+
+```text
+$ kubectl apply -k bootstrap/argocd --server-side --force-conflicts
+$ kubectl wait --for=condition=Available deployment --all -n argocd --timeout=900s
+$ kubectl rollout status statefulset/argocd-application-controller -n argocd --timeout=900s
+$ kubectl apply -f bootstrap/root
+$ kubectl get applications -n argocd -w
+# root -> dso202 project (wave -3) -> sealed-secrets Healthy (-2) -> platform-dev / platform-staging Healthy (-1) -> tasktracker-dev Healthy (0)
+$ kubectl get sealedsecret -A                       # 02:47
+NAMESPACE        NAME                      STATUS   SYNCED   AGE
+dso202-dev       tasktracker-credentials            True     8m23s
+dso202-staging   tasktracker-credentials            True     8m23s
+$ kubectl get secret -n sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key --no-headers | wc -l
+       1
+$ kubectl get pods -n dso202-dev                    # 02:47
+tasktracker-backend-7c9bbf44fd-znc2t    1/1     Running     0          7m48s
+tasktracker-db-55d76cc754-wxzg8         1/1     Running     0          8m20s
+tasktracker-frontend-84cc69686c-j75n5   1/1     Running     0          7m19s
+tasktracker-smoke-test-vkvdl            0/1     Completed   0          6m52s
+```
+
+The platform Applications became Healthy only because the SealedSecrets were decrypted (`SYNCED True`), and there is exactly **one** sealing key: the controller adopted the restored key instead of generating a new one. This proves the restore.
+
+### 9.5 Sign-in, staging gate, verification (steps 6–7)
+
+Screenshots: [`screenshots/41.png`](screenshots/41.png) (all Applications), [`screenshots/42.png`](screenshots/42.png) (task created in dev), [`screenshots/43.png`](screenshots/43.png) (task created in staging)
+
+```text
+$ argocd admin initial-password -n argocd          # new installation -> new password (not recorded)
+$ argocd login localhost:8080 --username admin --insecure
+$ argocd app sync tasktracker-staging
+$ kubectl get applications -n argocd
+NAME                  SYNC STATUS   HEALTH STATUS
+platform-dev          Synced        Healthy
+platform-staging      Synced        Healthy
+root                  Synced        Healthy
+sealed-secrets        Synced        Healthy
+tasktracker-dev       Synced        Healthy
+tasktracker-staging   Synced        Healthy
+$ argocd app get tasktracker-staging | grep -E 'Target|Sync Status|Health Status'
+  Target:           v1.0.0
+Sync Status:        Synced to v1.0.0 (9ad2f43)
+Health Status:      Healthy
+$ kubectl logs job/tasktracker-smoke-test -n dso202-dev | tail -1
+smoke test passed on attempt 1
+$ kubectl logs job/tasktracker-smoke-test -n dso202-staging | tail -1
+smoke test passed on attempt 1
+$ date
+Fri  4 Dec 2026 02:58 +06
+```
+
+*Mistake and fix:* the first `argocd login` failed (`Invalid username or password`) because all commands were pasted at once and the password prompt consumed the next pasted line; logging in on its own (the new password begins with `-`) worked.
+
+Staging is at the same tag as before the rebuild (`v1.0.0`). The database contents were not restored (application data is not in Git), so the dev and staging lists started from the seed data; one task was created in each environment to show that the databases work.
+
+**Elapsed time:** `kind create cluster` started at **02:34:39**; the dev frontend was Running and the dev smoke test had passed at about **02:40–02:41** — roughly **6 minutes** to a working dev frontend from an empty cluster. Including the manual staging gate and the sign-in mistake, all six Applications were `Synced`/`Healthy` at **02:58**.
+
+### 9.6 Fresh backup from the rebuilt cluster (step 8)
+
+```text
+$ kubectl get secret -n sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key -o yaml > ~/dso202-keys/sealing-key.backup.yaml
+$ chmod 600 ~/dso202-keys/sealing-key.backup.yaml
+$ ls -l ~/dso202-keys/
+```
+
 ## Task 10 (bonus) — chart and values from separate sources
 
 Screenshot: [`screenshots/36.png`](screenshots/36.png)
