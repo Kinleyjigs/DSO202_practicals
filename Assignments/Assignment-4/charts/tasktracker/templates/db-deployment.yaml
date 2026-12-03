@@ -1,0 +1,78 @@
+# =====================================================================
+# File        : charts/tasktracker/templates/db-deployment.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit I 1.2 - Deployments; Unit IV 4.3.2 - sync waves,
+#               4.3.3 - health checks
+# Purpose     : PostgreSQL, one replica. Wave 0: Argo CD waits for this Pod to
+#               be Ready (readiness probe, C4) before it applies the backend.
+# =====================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "tasktracker.dbName" . }}
+  labels:
+    {{- include "tasktracker.labels" . | nindent 4 }}
+    tier: database
+  annotations:
+    # C5 - database first.
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  replicas: 1
+  # Recreate: the ReadWriteOnce volume can be mounted by only one Pod at a time.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "tasktracker.selectorLabels" (dict "root" . "tier" "database") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tasktracker.labels" . | nindent 8 }}
+        tier: database
+      annotations:
+        {{- include "tasktracker.checksums" . | nindent 8 }}
+    spec:
+      containers:
+        - name: db
+          image: {{ include "tasktracker.image" .Values.database.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - containerPort: {{ .Values.database.port }}
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "tasktracker.configName" . }}
+                  key: POSTGRES_DB
+            # C3 - credentials from the Secret created by Sealed Secrets.
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            {{- with .Values.database.extraEnv }}
+            {{- include "tasktracker.extraEnv" . | trim | nindent 12 }}
+            {{- end }}
+          # C4 - Ready only when PostgreSQL accepts connections.
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          # C7
+          resources:
+            {{- toYaml .Values.database.resources | nindent 12 }}
+          volumeMounts:
+            - name: db-storage
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: db-storage
+          persistentVolumeClaim:
+            claimName: {{ include "tasktracker.dbName" . }}-pvc

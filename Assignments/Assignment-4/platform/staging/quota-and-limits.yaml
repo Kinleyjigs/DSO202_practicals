@@ -1,0 +1,45 @@
+# =====================================================================
+# File        : platform/staging/quota-and-limits.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit I 1.5.1 - namespaces and quotas; Unit II 2.1 - resource
+#               management (values from Assignment 2, quota.yaml)
+# Purpose     : Caps what the staging namespace may consume. Owned by the
+#               platform-staging Application, NOT by the chart (C8), so the
+#               workload project cannot loosen its own limits.
+# =====================================================================
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: dso202-quota
+  namespace: dso202-staging
+spec:
+  hard:
+    # db + backend + frontend + smoke-test Job + rolling-update surge, with headroom
+    pods: "10"
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    limits.cpu: "4"
+    limits.memory: 4Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: dso202-limitrange
+  namespace: dso202-staging
+spec:
+  limits:
+    # Every container must stay inside min..max; containers that state no
+    # values get the defaults below.
+    - type: Container
+      defaultRequest:
+        cpu: 100m
+        memory: 128Mi
+      default:
+        cpu: 250m
+        memory: 256Mi
+      min:
+        cpu: 50m
+        memory: 64Mi
+      max:
+        cpu: 500m
+        memory: 512Mi

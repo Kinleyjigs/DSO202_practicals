@@ -1,0 +1,10 @@
+# =====================================================================
+# File        : charts/tasktracker/.helmignore
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit III 3.2 - Helm charts
+# Purpose     : Files Helm skips when rendering or packaging the chart.
+# =====================================================================
+.DS_Store
+*.swp
+*.bak
+*.tmp

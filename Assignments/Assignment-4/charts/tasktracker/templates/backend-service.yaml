@@ -1,0 +1,23 @@
+# =====================================================================
+# File        : charts/tasktracker/templates/backend-service.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit I 1.2 - Services; Unit IV 4.3.2 - sync waves
+# Purpose     : ClusterIP Service for the API. The smoke-test Job and the
+#               frontend reach the backend through this name.
+# =====================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "tasktracker.backendName" . }}
+  labels:
+    {{- include "tasktracker.labels" . | nindent 4 }}
+    tier: backend
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "tasktracker.selectorLabels" (dict "root" . "tier" "backend") | nindent 4 }}
+  ports:
+    - port: {{ .Values.backend.port }}
+      targetPort: {{ .Values.backend.port }}

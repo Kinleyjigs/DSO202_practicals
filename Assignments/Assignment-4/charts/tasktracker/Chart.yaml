@@ -1,0 +1,16 @@
+# =====================================================================
+# File        : charts/tasktracker/Chart.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit III 3.2 - Helm charts
+# Purpose     : The Assignment 3 Task Tracker chart, adjusted for GitOps
+#               delivery by Argo CD (chart contract C1-C11, Task 1).
+# =====================================================================
+apiVersion: v2
+name: tasktracker
+description: Three-tier Task Tracker (PostgreSQL, Node backend, nginx frontend), delivered by Argo CD
+type: application
+# Chart (packaging) version. Bumped from 0.1.0 (Assignment 3) because the
+# contract changes (no Secret, no quota, per-tier images) alter the interface.
+version: 0.2.0
+# Baseline application release. Per-tier image tags live in values, not here.
+appVersion: "1.0"

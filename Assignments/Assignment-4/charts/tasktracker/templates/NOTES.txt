@@ -1,0 +1,8 @@
+{{- /*
+File: charts/tasktracker/templates/NOTES.txt | Assignment: DSO202 Assignment 4
+Purpose: printed by helm install/upgrade. Argo CD ignores it.
+*/ -}}
+{{ .Chart.Name }} is rendered as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}" ({{ .Values.environment }}).
+Images: db {{ include "tasktracker.image" .Values.database.image }}, backend {{ include "tasktracker.image" .Values.backend.image }}, frontend {{ include "tasktracker.image" .Values.frontend.image }}
+Credentials are read from the existing Secret "{{ .Values.existingSecret }}" (created by Sealed Secrets).
+Frontend NodePort: {{ .Values.frontend.service.nodePort }}. Browser calls the backend at: {{ .Values.frontend.backendUrl | default "(in-cluster only)" }}

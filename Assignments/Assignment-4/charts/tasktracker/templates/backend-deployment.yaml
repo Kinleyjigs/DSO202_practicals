@@ -1,0 +1,60 @@
+# =====================================================================
+# File        : charts/tasktracker/templates/backend-deployment.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit I 1.2 - Deployments; Unit IV 4.3.2 - sync waves,
+#               4.3.3 - health checks
+# Purpose     : Node.js API. Wave 1: applied only after the database is Ready.
+# =====================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "tasktracker.backendName" . }}
+  labels:
+    {{- include "tasktracker.labels" . | nindent 4 }}
+    tier: backend
+  annotations:
+    # C5 - backend second.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: {{ .Values.backend.replicaCount }}
+  # C6 - a rollout that makes no progress for 120 s is reported as failed
+  # (Argo CD shows Degraded) instead of after the 600 s Kubernetes default.
+  progressDeadlineSeconds: 120
+  selector:
+    matchLabels:
+      {{- include "tasktracker.selectorLabels" (dict "root" . "tier" "backend") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tasktracker.labels" . | nindent 8 }}
+        tier: backend
+      annotations:
+        {{- include "tasktracker.checksums" . | nindent 8 }}
+    spec:
+      containers:
+        - name: backend
+          image: {{ include "tasktracker.image" .Values.backend.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - containerPort: {{ .Values.backend.port }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "tasktracker.configName" . }}
+            # C3 - DB_USER / DB_PASSWORD from the Secret created by Sealed Secrets.
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+          {{- with .Values.backend.extraEnv }}
+          # C2 - per-environment extra variables, from values only.
+          env:
+            {{- include "tasktracker.extraEnv" . | trim | nindent 12 }}
+          {{- end }}
+          # C4 - Ready only when the API answers.
+          readinessProbe:
+            httpGet:
+              path: /api/status
+              port: {{ .Values.backend.port }}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          # C7
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}

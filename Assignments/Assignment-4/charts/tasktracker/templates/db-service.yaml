@@ -1,0 +1,23 @@
+# =====================================================================
+# File        : charts/tasktracker/templates/db-service.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit I 1.2 - Services; Unit IV 4.3.2 - sync waves
+# Purpose     : Headless Service giving the database a stable DNS name
+#               (DB_HOST in the ConfigMap).
+# =====================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "tasktracker.dbName" . }}
+  labels:
+    {{- include "tasktracker.labels" . | nindent 4 }}
+    tier: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  clusterIP: None
+  selector:
+    {{- include "tasktracker.selectorLabels" (dict "root" . "tier" "database") | nindent 4 }}
+  ports:
+    - port: {{ .Values.database.port }}
+      targetPort: {{ .Values.database.port }}

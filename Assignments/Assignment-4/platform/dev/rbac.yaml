@@ -1,0 +1,42 @@
+# =====================================================================
+# File        : platform/dev/rbac.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit II 2.3 - Kubernetes RBAC (Role and RoleBinding)
+# Purpose     : Read-only access to the dev namespace for the developer group.
+#               This is KUBERNETES RBAC (who may call the Kubernetes API with
+#               kubectl), not Argo CD RBAC (bootstrap/argocd/argocd-rbac-cm-patch.yaml).
+#               Owned by platform-dev, so the chart cannot widen it (C8).
+# =====================================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tasktracker-viewer
+  namespace: dso202-dev
+rules:
+  # Look at the running application and its logs; no create/update/delete.
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "services", "configmaps", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch"]
+  # Secrets are deliberately absent: viewers must not read credentials.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tasktracker-viewer-binding
+  namespace: dso202-dev
+subjects:
+  # A group name as an identity provider would present it. No such users exist
+  # on the kind cluster; the binding documents the intended access.
+  - kind: Group
+    name: dso202-developers
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: tasktracker-viewer
+  apiGroup: rbac.authorization.k8s.io

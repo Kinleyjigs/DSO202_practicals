@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$comment": "File: charts/tasktracker/values.schema.json | Assignment: DSO202 Assignment 4 | Descriptor: Unit III 3.2 | Purpose: rejects malformed values (wrong environment name, missing image tag, missing resources) at helm lint / render time.",
+  "type": "object",
+  "required": ["environment", "existingSecret", "database", "backend", "frontend"],
+  "definitions": {
+    "image": {
+      "type": "object",
+      "required": ["repository", "tag"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1, "not": { "enum": ["latest", "stable", "master", "HEAD"] } }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "required": ["requests", "limits"]
+    },
+    "extraEnv": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    }
+  },
+  "properties": {
+    "environment": { "type": "string", "enum": ["dev", "staging"] },
+    "existingSecret": { "type": "string", "minLength": 1 },
+    "imagePullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] },
+    "database": {
+      "type": "object",
+      "required": ["image", "resources"],
+      "properties": {
+        "image": { "$ref": "#/definitions/image" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "extraEnv": { "$ref": "#/definitions/extraEnv" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "backend": {
+      "type": "object",
+      "required": ["image", "resources"],
+      "properties": {
+        "image": { "$ref": "#/definitions/image" },
+        "replicaCount": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "extraEnv": { "$ref": "#/definitions/extraEnv" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "frontend": {
+      "type": "object",
+      "required": ["image", "resources", "service"],
+      "properties": {
+        "image": { "$ref": "#/definitions/image" },
+        "replicaCount": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "service": {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "enum": ["NodePort"] },
+            "nodePort": { "type": "integer", "minimum": 30000, "maximum": 32767 }
+          }
+        },
+        "extraEnv": { "$ref": "#/definitions/extraEnv" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    }
+  }
+}

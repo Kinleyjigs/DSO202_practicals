@@ -1,0 +1,25 @@
+# =====================================================================
+# File        : charts/tasktracker/templates/db-pvc.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit I 1.5.3 - persistent storage; Unit IV 4.3.2 - sync waves
+# Purpose     : Storage for PostgreSQL. Rendered by the chart (not by a
+#               StatefulSet template), so Argo CD tracks it; this is why the
+#               dso202 project whitelist lists PersistentVolumeClaim.
+# =====================================================================
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "tasktracker.dbName" . }}-pvc
+  labels:
+    {{- include "tasktracker.labels" . | nindent 4 }}
+    tier: database
+  annotations:
+    # C5 - database tier is wave 0, together with its Deployment.
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: {{ .Values.database.storage.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.database.storage.size }}

@@ -1,0 +1,24 @@
+# =====================================================================
+# File        : charts/tasktracker/templates/frontend-service.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit I 1.2 - Services (NodePort); Unit IV 4.3.2 - sync waves
+# Purpose     : C10 - NodePort Service for the UI. The port number is a value:
+#               30080 in dev (mapped by kind), 30081 in staging (not mapped).
+# =====================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "tasktracker.frontendName" . }}
+  labels:
+    {{- include "tasktracker.labels" . | nindent 4 }}
+    tier: frontend
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  type: {{ .Values.frontend.service.type }}
+  selector:
+    {{- include "tasktracker.selectorLabels" (dict "root" . "tier" "frontend") | nindent 4 }}
+  ports:
+    - port: {{ .Values.frontend.port }}
+      targetPort: {{ .Values.frontend.port }}
+      nodePort: {{ .Values.frontend.service.nodePort }}

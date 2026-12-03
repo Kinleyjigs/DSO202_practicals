@@ -1,0 +1,80 @@
+# =====================================================================
+# File        : charts/tasktracker/values.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit III 3.2 - Helm values
+# Purpose     : Chart DEFAULTS only. Everything that differs between dev and
+#               staging lives in environments/<env>/values.yaml (design rule 2).
+# =====================================================================
+
+# Written into the ConfigMap (APP_ENV) and the labels. Overridden per environment.
+environment: dev
+
+# C3 - The chart never renders a Secret. Pods read credentials from a Secret
+# that already exists in the namespace; it is created by the Sealed Secrets
+# controller from platform/<env>/tasktracker-credentials.sealed.yaml.
+# Expected keys: DB_USER, DB_PASSWORD, POSTGRES_USER, POSTGRES_PASSWORD.
+existingSecret: tasktracker-credentials
+
+imagePullPolicy: IfNotPresent
+
+database:
+  # C1 - repository and tag are values for each tier; no tag in any template.
+  image:
+    repository: sarojsanyasi/dso202-db
+    tag: "1.0"
+  name: tasksdb
+  port: 5432
+  storage:
+    size: 1Gi
+    storageClass: standard
+  # C2 - extra environment variables, rendered as-is into the container.
+  extraEnv: {}
+  # C7 - requests and limits on every container (the namespace quota demands them).
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+backend:
+  image:
+    repository: sarojsanyasi/dso202-backend
+    tag: "1.0"
+  replicaCount: 1
+  port: 8080
+  corsOrigin: "*"
+  # C2 - adding one backend variable is a values change only, for example:
+  #   extraEnv:
+  #     SOME_SETTING: "value"
+  extraEnv: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+frontend:
+  image:
+    repository: sarojsanyasi/dso202-frontend
+    tag: "1.0"
+  replicaCount: 1
+  port: 8080
+  service:
+    # C10 - NodePort, with the port number set per environment.
+    type: NodePort
+    nodePort: 30080
+  # URL the *browser* uses to call the backend (written into config.js by the
+  # frontend image). Empty means the in-cluster Service name.
+  backendUrl: ""
+  extraEnv: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
