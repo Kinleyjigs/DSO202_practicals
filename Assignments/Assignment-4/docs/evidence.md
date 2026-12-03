@@ -430,6 +430,127 @@ Every search printed nothing: no credential value exists in any commit. The plai
 
 ## Task 5
 
+### 5.1 Smoke test, baseline tag, Applications (steps 1–3)
+
+- `charts/tasktracker/templates/smoke-test-job.yaml` (Listing 13) added; the Service name is rendered from the chart helper (`tasktracker-backend`). Its resources were raised from the listing's 10m/16Mi to **50m/64Mi** because the Assignment 2 LimitRange sets a per-container minimum of 50m CPU / 64Mi memory.
+- Chart, smoke test and both values files committed, then `git tag -a v1.0.0 -m "Baseline release: images 1.0"` and `git push origin v1.0.0`.
+- `argocd/applications/tasktracker-dev.yaml` (main, automated, prune + self-heal) and `tasktracker-staging.yaml` (tag v1.0.0, **no automated block**) committed (`c0b8ca2`). The chart now renders exactly the whitelisted kinds: ConfigMap, Deployment, Job, PersistentVolumeClaim, Service.
+
+### 5.2 Wave order in dev (step 4)
+
+Screenshots: [`screenshots/15.png`](screenshots/15.png) (Pod watch), [`screenshots/16.png`](screenshots/16.png) (Application watch)
+
+```text
+$ kubectl get pods -n dso202-dev -w
+tasktracker-db-55d76cc754-vb2g2        0/1     Pending             0          0s
+tasktracker-db-55d76cc754-vb2g2        0/1     ContainerCreating   0          4s
+tasktracker-db-55d76cc754-vb2g2        1/1     Running             0          106s     <- wave 0 Ready
+tasktracker-backend-7c9bbf44fd-gk89s   0/1     Pending             0          0s       <- wave 1 created only now
+...
+tasktracker-backend-7c9bbf44fd-j88n7   1/1     Running             0          4m15s    <- wave 1 Ready
+tasktracker-frontend-84cc69686c-zd6ds  0/1     Pending             0          0s       <- wave 2 created only now
+tasktracker-frontend-84cc69686c-zd6ds  1/1     Running             0          91s
+tasktracker-smoke-test-nbxpf           0/1     Pending             0          0s       <- PostSync hook
+tasktracker-smoke-test-nbxpf           1/1     Running             0          12s
+tasktracker-smoke-test-nbxpf           0/1     Completed           0          13s
+```
+
+The database Pod became Ready before the backend Pod was created, and the backend before the frontend (waves 0, 1, 2); the smoke-test Job ran once after the frontend was Ready.
+
+**Incident found by the wave gate.** The first backend Pod stayed `0/1` for minutes. Diagnosis:
+
+```text
+$ kubectl logs -n dso202-dev deploy/tasktracker-backend
+[db] not reachable yet (28P01), retrying in 2000ms
+$ kubectl logs -n dso202-dev deploy/tasktracker-db | grep FATAL
+FATAL:  password authentication failed for user "tt_dev_owner"
+```
+
+Comparing SHA-256 fingerprints of the Secret keys (values never displayed) showed `DB_PASSWORD` ≠ `POSTGRES_PASSWORD` in both environments: the two lines of the hand-typed input files differed. Because health gates the waves, the frontend and smoke test were never started against a broken backend. Fix: the password is now stored **once** per environment and both lines are generated from it; both environments were re-sealed and committed (`f311d34`); the already-initialised dev database password was updated with `ALTER USER` through `kubectl exec ... psql` (data, not a Kubernetes object); the backend Pod was deleted so its ReplicaSet recreated it with the new Secret (no drift from Git). The history search of 4.4 was repeated for the new passwords: 0 commits.
+
+### 5.3 Smoke test and dev Application (step 4)
+
+Screenshot: [`screenshots/17.png`](screenshots/17.png)
+
+```text
+$ kubectl get applications -n argocd
+NAME                  SYNC STATUS   HEALTH STATUS
+platform-dev          Synced        Healthy
+platform-staging      Synced        Healthy
+root                  Synced        Healthy
+sealed-secrets        Synced        Healthy
+tasktracker-dev       Synced        Healthy
+tasktracker-staging   OutOfSync     Missing
+$ kubectl get job -n dso202-dev
+NAME                     STATUS     COMPLETIONS   DURATION   AGE
+tasktracker-smoke-test   Complete   1/1           15s        22m
+$ kubectl logs job/tasktracker-smoke-test -n dso202-dev
+[{"id":1,"title":"Set up kind cluster",...},{"id":2,"title":"Write namespace manifest",...},{"id":3,"title":"Wire ConfigMap and Secret",...}]
+smoke test passed on attempt 1
+$ curl -s -o /dev/null -w "%{http_code}" http://localhost:30080
+200
+```
+
+### 5.4 CRUD cycle in dev (step 4)
+
+Screenshots: [`screenshots/18.png`](screenshots/18.png) (create), [`screenshots/19.png`](screenshots/19.png) (update — task #5 "assignment 4 / gitops test" set to *done*), [`screenshots/20.png`](screenshots/20.png) (delete). The page shows **BACKEND + DB ONLINE**. The browser reaches the backend through `kubectl port-forward -n dso202-dev svc/tasktracker-backend 8082:8080` (`frontend.backendUrl` in `environments/dev/values.yaml`).
+
+Resource tree of `tasktracker-dev` in the UI: [`screenshots/21.png`](screenshots/21.png).
+
+### 5.5 Staging: manual gate and first sync (step 5)
+
+Before the sync — screenshot [`screenshots/22.png`](screenshots/22.png):
+
+```text
+$ kubectl get applications -n argocd
+NAME                  SYNC STATUS   HEALTH STATUS
+platform-dev          Synced        Healthy
+platform-staging      Synced        Healthy
+root                  Synced        Healthy
+sealed-secrets        Synced        Healthy
+tasktracker-dev       Synced        Healthy
+tasktracker-staging   OutOfSync     Missing
+$ argocd app get tasktracker-staging
+  Target:           v1.0.0
+Sync Policy:        Manual
+Sync Status:        OutOfSync from v1.0.0 (9ad2f43)
+Health Status:      Missing
+(ConfigMap, PVC, 3 Services, 3 Deployments: all OutOfSync / Missing)
+```
+
+After `argocd app sync tasktracker-staging` — screenshot [`screenshots/23.png`](screenshots/23.png):
+
+```text
+$ kubectl get applications -n argocd
+NAME                  SYNC STATUS   HEALTH STATUS
+platform-dev          Synced        Healthy
+platform-staging      Synced        Healthy
+root                  Synced        Healthy
+sealed-secrets        Synced        Healthy
+tasktracker-dev       Synced        Healthy
+tasktracker-staging   Synced        Healthy
+$ argocd app get tasktracker-staging
+  Target:           v1.0.0
+Sync Policy:        Manual
+Sync Status:        Synced to v1.0.0 (9ad2f43)
+Health Status:      Healthy
+$ kubectl get pods,svc -n dso202-staging
+pod/tasktracker-backend-5b67b5b74b-pk788    1/1     Running
+pod/tasktracker-db-6b64c58998-zkb99         1/1     Running
+pod/tasktracker-frontend-54847d67b7-r7lqp   1/1     Running
+pod/tasktracker-smoke-test-j4sh6            0/1     Completed
+service/tasktracker-frontend   NodePort    10.96.242.110   <none>   8080:30081/TCP
+$ kubectl logs job/tasktracker-smoke-test -n dso202-staging | tail -1
+smoke test passed on attempt 1
+$ argocd app history tasktracker-staging
+ID      DATE                           REVISION
+0       2026-12-04 00:52:40 +0600 +06  v1.0.0 (9ad2f43)
+```
+
+Staging frontend through `kubectl port-forward -n dso202-staging svc/tasktracker-frontend 8081:8080` (and backend on 8083): [`screenshots/24.png`](screenshots/24.png).
+
+**Observation on the root's health.** The brief expected the root not to be `Healthy` while staging was never synchronised. In this installation the root reported `Healthy` both before and after. Argo CD's health aggregation does not let a child Application whose own health is `Missing` (never deployed) degrade its parent, so the restored Lua health check passes `Progressing`/`Degraded` upwards but `Missing` does not change the root. The gate itself worked: staging stayed `OutOfSync`/`Missing` and nothing was created in `dso202-staging` until the manual sync.
+
 ## Task 6
 
 ## Task 7
