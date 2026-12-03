@@ -22,3 +22,12 @@ spec:
             # Strategic merge: added to the upstream env list (merged by name).
             - name: ARGOCD_EXEC_TIMEOUT
               value: "60m"
+            # Git config passed through the environment: use HTTP/1.1. With the
+            # default HTTP/2 the long clone kept failing on an unstable link with
+            # "curl 92 HTTP/2 stream ... was not closed cleanly: CANCEL".
+            - name: GIT_CONFIG_COUNT
+              value: "1"
+            - name: GIT_CONFIG_KEY_0
+              value: http.version
+            - name: GIT_CONFIG_VALUE_0
+              value: HTTP/1.1
