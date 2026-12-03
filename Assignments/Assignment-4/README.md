@@ -432,67 +432,60 @@ Git and the key backup are all that is needed to build it again. I **never** del
 ---
 
 # Written answers
+### Q1: Why is platform applied by hand while dso202 is created by the root? What is the risk?
 
-### Q1: Why is `platform` applied by hand while `dso202` is created by the root, and what is the risk if `dso202` could deploy into `argocd`?
+The platform project is applied manually because the root Application
+needs it to exist first. The dso202 project can be created by the root
+from Git. If dso202 could access the argocd namespace, it could gain
+admin-level control over the cluster. Therefore, only platform is
+allowed to access it.
 
-The root Application has to belong to a project, and that project must already exist when I create the root. So `platform` cannot be delivered by the root it governs; it is part of the bootstrap, like Argo CD itself. Keeping `platform` out of the Git path the root reconciles also means a commit under `argocd/` cannot widen the most powerful project. `dso202` is a normal, narrow object, so creating it from Git makes its limits versioned and reviewed like any other change.
+### Q2: What does strict scope prevent, and what happens if the sealing key is lost?
+Strict scope connects a SealedSecret to a specific name and namespace.
+This prevents secrets from being copied or reused in another
+environment.
 
-If `dso202` could deploy into the `argocd` namespace, a commit to the Task Tracker chart could create an `Application` or `AppProject` there, for example an Application in the `platform` project. That would give it administrator power over the whole cluster. This is why only `platform` may target `argocd`.
-
-### Q2: What does strict scope prevent, and what is lost and what must be done if the sealing key is lost?
-
-Strict scope ties the ciphertext to the Secret's **name and namespace**. Nobody can copy my dev SealedSecret into another namespace, or rename it, to make the controller decrypt my password for them, and a dev secret cannot be reused in staging.
-
-If the sealing key is lost, **every SealedSecret in Git becomes permanently undecryptable**: the platform Applications go Degraded with `no key could decrypt secret`, and nothing in Git can fix it. I would have to get the values again (or choose new passwords and reset the database users), re-seal every environment against the new controller's public key, commit them, and take a new key backup straight away. That is why I backed up the key before sealing and again after the rebuild.
+If the sealing key is lost, the secrets cannot be decrypted. We must
+create new passwords, seal the secrets again, and back up the new key.
 
 ### Q3: What is the difference between Synced and Healthy?
+- Synced: Git configuration matches the Kubernetes cluster.
+- Healthy: The application and its resources are working properly.
+An application can be Synced but not Healthy. For example, our backend
+was Synced but could not connect to the database because of incorrect
+passwords.
 
-**Synced** compares Git with the cluster: every rendered object exists with the same spec. **Healthy** says whether those objects actually **work**: Pods Ready, Deployments available, Jobs succeeded. They are independent.
+### Q4: What do Argo CD RBAC and Kubernetes RBAC control?
+- Argo CD RBAC: Controls what users can do inside Argo CD, such as
+  viewing and syncing applications or reading logs.
+- Kubernetes RBAC: Controls what users can do directly with
+  Kubernetes resources.
+With SSO, users can be managed through identity provider groups
+instead of individual Argo CD accounts.
 
-Example from this assignment: after the first sync of dev, every manifest was applied, but the backend stayed `0/1` because its `DB_PASSWORD` did not match the database (`28P01`, `password authentication failed for user "tt_dev_owner"`). Its spec matched Git, but the readiness probe failed, so the backend was Progressing and then Degraded, not Healthy, and the frontend wave never started. It can also be provoked on purpose by committing an image tag that starts but never becomes Ready; it then becomes `Degraded` after `progressDeadlineSeconds: 120`.
+### Q5: Why is argocd app rollback refused, and what is the GitOps alternative?
+Argo CD refuses rollback when automated sync is enabled because Git
+still contains the latest version. The better approach is to use
+git revert to undo the faulty commit. This keeps the Git history and
+allows the change to be reviewed.
 
-### Q4: What does Argo CD RBAC control, and what does Kubernetes RBAC control?
+### Q6 (a): What are two advantages and disadvantages of using one repository?
+Advantages: 1. All application files and configurations are stored
+in one place. 2. It is easier to manage, review, and track changes.
 
-| | Argo CD RBAC | Kubernetes RBAC (Assignment 2) |
-|---|---|---|
-| Controls | What a user can do **through Argo CD** (UI, CLI, API): view, sync, delete apps and projects, read logs | What an identity can do **against the Kubernetes API**: verbs on resources |
-| Users | Argo CD accounts (`admin`, `reviewer`) or SSO users/groups | Users, Groups, ServiceAccounts |
-| Configured in | `argocd-cm` (accounts) and `argocd-rbac-cm` (`policy.csv`) | `Role`/`RoleBinding`, `ClusterRole`/`ClusterRoleBinding` (`platform/<env>/rbac.yaml`) |
+Disadvantages: 1. Argo CD must download the entire repository, which
+can be slow. 2. There is less separation of responsibilities because
+users can access both application code and configurations.
 
-They are separate. My reviewer can read Pod logs in Argo CD without any Kubernetes credentials, because the Argo CD server reads them with its own ServiceAccount.
-
-With **SSO**, the local `accounts.reviewer` would be removed, and `policy.csv` would give roles to the **identity provider's groups** instead of named accounts. For example: `p, role:dso202-viewer, applications, get, dso202/*, allow`, `p, role:dso202-viewer, logs, get, dso202/*, allow` and `g, dso202-reviewers, role:dso202-viewer`. Who is a reviewer would then be managed in the identity provider.
-
-### Q5: Why is `argocd app rollback` refused, what is the GitOps equivalent, and why `git revert`?
-
-`tasktracker-dev` has automated sync. A rollback would put the cluster on an older revision while Git still says the newer one, and the next reconciliation would undo the rollback. That is why Argo CD refuses rollback when automated sync is on.
-
-The GitOps equivalent is to **change Git**: `git revert <bad-commit>` in a pull request. Argo CD then deploys the reverted state because it **is** the desired state. `git revert` is better than deleting the commit because:
-- the history stays complete (principle 2), showing what was released and how it was undone;
-- it needs no force-push that would break other clones, tags and `argocd app history`;
-- the revert itself can be reviewed.
-
-I used exactly this in Task 8, Drill 4 (`511e306` reverts `a25c971`).
-
-### Q6 (a): One repository: two advantages and two disadvantages
-
-**Advantages**
-1. One history: a chart change and the values change that needs it are in the same commit and the same tag (`v1.0.0` pins both for staging), so a promotion is one `targetRevision` change.
-2. Simple to use and review: one URL in every project, one clone, one place for the assessor.
-
-**Disadvantages**
-1. Everything in the repo (screenshots, docs) is cloned by Argo CD. My module repository is about 35 MB, and its first clone failed many times on my slow connection.
-2. No separation of duties: whoever can change the chart can also change environment config and the Argo CD objects in `argocd/`. Argo CD's best practice of separating config from source exists for this reason.
-
-### Q6 (b): What is not under GitOps control, and how production handles it
-
-| Item | How a production team usually handles it |
-|---|---|
-| Bootstrap layer (Argo CD install and its ConfigMaps, e.g. the Task 6 RBAC rule) | Argo CD manages itself with an Application, or IaC (Terraform, Cluster API) installs it |
-| The root Application and `platform` project | Created by the cluster-provisioning pipeline, or an ApplicationSet in a management cluster |
-| The sealing key | Kept in a secret manager or KMS (e.g. Vault) with automatic backup and rotation, or replaced by External Secrets |
-| Database contents | Regular backups (pg_dump, volume snapshots, Velero) with tested restores, or a managed database |
-| The cluster itself | Infrastructure as code with its own pipeline |
+### Q6 (b): What is not managed by GitOps, and how is it handled in production?
+Some things are managed outside normal GitOps deployment:
+1. Bootstrap: Installed using scripts or Infrastructure as Code
+   (IaC).
+2. Root Application: Created by a cluster setup pipeline.
+3. Sealing Key: Stored safely in a secret manager like Vault.
+4. Database Data: Protected using regular backups.
+5. Kubernetes Cluster: Managed using Infrastructure as Code (IaC),
+   such as Terraform.
 
 ---
 
