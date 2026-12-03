@@ -215,7 +215,139 @@ All three `argocd-cm` settings from Listing 4 are present; client and server are
 
 ## Task 3
 
+### 3.1 Whitelist compared with the chart (step 1)
+
+`helm template` (Task 1.3) renders ConfigMap, Deployment, PersistentVolumeClaim, Service; Task 5 adds the Job hook. Final `namespaceResourceWhitelist` in `argocd/projects/dso202.yaml`:
+
+| group | kind | reason |
+|---|---|---|
+| apps | Deployment | db, backend, frontend |
+| "" | Service | three Services |
+| "" | ConfigMap | shared settings |
+| "" | PersistentVolumeClaim | **added** — the chart renders the database PVC itself (comment in file) |
+| batch | Job | PostSync smoke test (Task 5) |
+
+`StatefulSet` and `ServiceAccount` from the brief's listing were **removed** because this chart renders neither. Namespace, ResourceQuota, LimitRange, Role, RoleBinding and SealedSecret are not listed; `clusterResourceWhitelist: []`.
+
+Repository note: the assignment is delivered from the module repository `https://github.com/Kinleyjigs/DSO202_practicals.git` with paths under `Assignments/Assignment-4/`; this URL is spelled identically in every project and Application.
+
+### 3.2 Bootstrap and result (steps 4–5)
+
+Screenshots: [`screenshots/9.png`](screenshots/9.png) (CLI), [`screenshots/10.png`](screenshots/10.png) (root resource tree in the UI)
+
+```text
+$ kubectl apply -f bootstrap/root
+appproject.argoproj.io/platform created
+application.argoproj.io/root created
+$ kubectl get appproject,application -n argocd
+NAME                              AGE
+appproject.argoproj.io/default    113m
+appproject.argoproj.io/dso202     23s
+appproject.argoproj.io/platform   101m
+
+NAME                                     SYNC STATUS   HEALTH STATUS
+application.argoproj.io/root             Synced        Healthy
+application.argoproj.io/sealed-secrets   Synced        Healthy
+$ argocd app get root
+Name:               argocd/root
+Project:            platform
+Server:             https://kubernetes.default.svc
+Namespace:          argocd
+Source:
+- Repo:             https://github.com/Kinleyjigs/DSO202_practicals.git
+  Target:           main
+  Path:             Assignments/Assignment-4/argocd
+Sync Policy:        Automated (Prune)
+Sync Status:        Synced to main (9fc249a)
+Health Status:      Healthy
+
+GROUP        KIND         NAMESPACE  NAME            STATUS  HEALTH   HOOK  MESSAGE
+argoproj.io  AppProject   argocd     dso202          Synced                 appproject.argoproj.io/dso202 created
+argoproj.io  Application  argocd     sealed-secrets  Synced  Healthy        application.argoproj.io/sealed-secrets created
+$ argocd proj get dso202
+Name:                        dso202
+Description:                 Task Tracker workloads for the dev and staging environments
+Destinations:                https://kubernetes.default.svc,dso202-dev
+                             https://kubernetes.default.svc,dso202-staging
+Repositories:                https://github.com/Kinleyjigs/DSO202_practicals.git
+Allowed Cluster Resources:   <none>
+```
+
+`dso202` appears in the resource list of `root` ("appproject.argoproj.io/dso202 created"), so it was created by the root Application from Git, not by hand. (`sealed-secrets` is already listed because the Task 4 commit was pushed while the root was still waiting for its first clone — see 3.3.)
+
+### 3.3 Troubleshooting: first clone of a large repository on a slow link
+
+The root first stayed `Unknown` with `ComparisonError: ... context deadline exceeded`. Diagnosis from the repo-server log:
+
+```text
+$ kubectl logs -n argocd deploy/argocd-repo-server | grep fetch
+"`git fetch origin --tags --force --prune` failed timeout after 1m30s"
+```
+
+Cause: the module repository is ~35 MB (screenshots of earlier work) and the connection measured 17–40 KB/s, so the first full clone could not finish within the 90 s git timeout / 60 s controller timeout. Fix, committed to the bootstrap layer and re-applied by hand (it is not managed by the root):
+
+- `bootstrap/argocd/argocd-repo-server-patch.yaml` — `ARGOCD_EXEC_TIMEOUT=60m` (later also `http.version=HTTP/1.1` after `curl 92 HTTP/2 stream ... CANCEL` errors).
+- `bootstrap/argocd/argocd-cmd-params-cm-patch.yaml` — `controller.repo.server.timeout.seconds` / `server.repo.server.timeout.seconds` = 3600, followed by a restart of the controller and API server.
+
+Several attempts still broke when the connection dropped (`early EOF`); the clone completed at 23:19 after moving to a better network. Later fetches are incremental and take seconds.
+
 ## Task 4
+
+### 4.1 Controller installed through Git (step 1)
+
+Screenshot: [`screenshots/11.png`](screenshots/11.png)
+
+`argocd/applications/sealed-secrets.yaml` was committed and pushed; the root Application created the `sealed-secrets` Application, which installed chart 2.20.0 from the public Helm repository. Nothing was applied by hand.
+
+```text
+$ kubectl get applications -n argocd
+NAME             SYNC STATUS   HEALTH STATUS
+root             Synced        Healthy
+sealed-secrets   Synced        Healthy
+$ kubectl get pods -n sealed-secrets
+NAME                                        READY   STATUS    RESTARTS   AGE
+sealed-secrets-controller-8b5ffdf69-kfqpp   1/1     Running   0          5m20s
+$ kubectl get crd sealedsecrets.bitnami.com
+NAME                        CREATED AT
+sealedsecrets.bitnami.com   2026-12-03T17:19:31Z
+```
+
+### 4.2 Sealing-key backup (step 2) and sealing (steps 3–4)
+
+Screenshot: [`screenshots/12.png`](screenshots/12.png)
+
+The backup is stored **outside every repository**, in `~/dso202-keys/` (the brief's `../dso202-keys` would have been inside the `DSO202_practicals` working tree, where a careless `git add` could commit it). Its contents are never displayed.
+
+```text
+$ mkdir -p ~/dso202-keys
+$ kubectl get secret -n sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key -o yaml > ~/dso202-keys/sealing-key.backup.yaml
+$ chmod 600 ~/dso202-keys/sealing-key.backup.yaml
+$ ls -l ~/dso202-keys/
+-rw-------  1 yontenkinleytenzin  staff  7088  3 Dec 23:26 sealing-key.backup.yaml
+```
+
+Plaintext inputs were typed in an editor (not on the command line) into `secrets-plain/dev.env` and `secrets-plain/staging.env` (mode 600, git-ignored); dev and staging passwords differ. Sealing:
+
+```text
+$ export SEALED_SECRETS_CONTROLLER_NAMESPACE=sealed-secrets
+$ kubectl create secret generic tasktracker-credentials --namespace dso202-dev \
+    --from-env-file=secrets-plain/dev.env --dry-run=client -o yaml \
+    | kubeseal --format yaml > platform/dev/tasktracker-credentials.sealed.yaml
+$ kubectl create secret generic tasktracker-credentials --namespace dso202-staging \
+    --from-env-file=secrets-plain/staging.env --dry-run=client -o yaml \
+    | kubeseal --format yaml > platform/staging/tasktracker-credentials.sealed.yaml
+$ ls -l platform/*/tasktracker-credentials.sealed.yaml
+-rw-r--r--  1 ...  3215  3 Dec 23:36 platform/dev/tasktracker-credentials.sealed.yaml
+-rw-r--r--  1 ...  3239  3 Dec 23:36 platform/staging/tasktracker-credentials.sealed.yaml
+$ git status --short --ignored .
+?? platform/dev/tasktracker-credentials.sealed.yaml
+?? platform/staging/tasktracker-credentials.sealed.yaml
+!! secrets-plain/
+```
+
+Both files are `kind: SealedSecret`, name `tasktracker-credentials`, namespaces `dso202-dev` / `dso202-staging`, keys `DB_USER`, `DB_PASSWORD`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, every value ciphertext (`Ag...`).
+
+*Mistake found and corrected:* on the first attempt the dev values were saved to `Assignment-4/dev.env` (not git-ignored) instead of `secrets-plain/dev.env`, and the sealed outputs were empty. The file was moved into `secrets-plain/` before any `git add`, and sealing was repeated. Nothing was committed (verified by the history search in 4.4).
 
 ## Task 5
 

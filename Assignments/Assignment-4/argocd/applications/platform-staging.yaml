@@ -1,0 +1,54 @@
+# =====================================================================
+# File        : argocd/applications/platform-staging.yaml
+# Assignment  : DSO202 Assignment 4
+# Descriptor  : Unit IV 4.3.1 - Application CRDs; 4.3.2 - sync policies
+# Purpose     : Delivers the platform objects of the staging environment: the
+#               namespace, ResourceQuota, LimitRange, Role and RoleBinding, and
+#               the staging sealed credentials (sealed separately for
+#               dso202-staging, because SealedSecrets are namespace-scoped).
+# Derived from: argocd/applications/platform-dev.yaml (Listing 10); only the
+#               name, label, path and destination namespace differ.
+# Note        : Platform objects sync automatically in both environments. The
+#               manual gate applies to the workload (tasktracker-staging), not
+#               to the namespace and its limits.
+# =====================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-staging
+  namespace: argocd
+  labels:
+    dso202/environment: staging
+  annotations:
+    # Wave -1: after the Sealed Secrets controller (wave -2), before the
+    # workloads (wave 0).
+    argocd.argoproj.io/sync-wave: "-1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+
+  source:
+    repoURL: https://github.com/Kinleyjigs/DSO202_practicals.git
+    targetRevision: main
+    # A plain directory of manifests: no chart, no templating.
+    path: Assignments/Assignment-4/platform/staging
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dso202-staging
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      # See platform-dev.yaml: tolerates the SealedSecret kind not yet being
+      # registered when this Application is first evaluated.
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
