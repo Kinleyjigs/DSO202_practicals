@@ -22,19 +22,28 @@ metadata:
 spec:
   project: dso202
 
-  source:
-    repoURL: https://github.com/Kinleyjigs/DSO202_practicals.git
-    # Dev tracks a moving reference: every merge to main is deployed.
-    targetRevision: main
-    path: Assignments/Assignment-4/charts/tasktracker
-    helm:
-      # Fixed release name, so that object names are identical in every
-      # environment; the namespace is what distinguishes them.
-      releaseName: tasktracker
-      # Paths are relative to the chart directory (charts/tasktracker), so two
-      # levels up reaches the assignment root (Assignments/Assignment-4).
-      valueFiles:
-        - ../../environments/dev/values.yaml
+  # Task 10 (bonus): a multi-source Application. 'sources' replaces 'source';
+  # the two cannot appear together. Source 1 is the chart, source 2 exists only
+  # to be referenced as $values, so the chart and the values file could come
+  # from different repositories or revisions (for example, chart pinned to a
+  # tag while the values follow main).
+  sources:
+    - repoURL: https://github.com/Kinleyjigs/DSO202_practicals.git
+      # Dev tracks a moving reference: every merge to main is deployed.
+      targetRevision: main
+      path: Assignments/Assignment-4/charts/tasktracker
+      helm:
+        # Fixed release name, so that object names are identical in every
+        # environment; the namespace is what distinguishes them.
+        releaseName: tasktracker
+        # $values resolves to the ROOT of the source with ref 'values', so the
+        # path is now relative to the repository root, not to the chart.
+        valueFiles:
+          - $values/Assignments/Assignment-4/environments/dev/values.yaml
+    - repoURL: https://github.com/Kinleyjigs/DSO202_practicals.git
+      targetRevision: main
+      # No path: this source contributes no manifests, only the $values ref.
+      ref: values
 
   destination:
     server: https://kubernetes.default.svc
