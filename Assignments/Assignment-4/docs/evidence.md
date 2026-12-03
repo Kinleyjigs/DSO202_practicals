@@ -629,4 +629,96 @@ Trade-off: the project could now also deploy a bare Pod or ReplicaSet from the c
 
 ## Task 8
 
+Each drill: prediction written **before** running anything, the commands, the observation, and whether the prediction held.
+
+### Drill 1 — drift in dev is reverted
+
+**Prediction:** scaling the dev backend to 3 by hand will be undone within seconds, because `tasktracker-dev` has `selfHeal: true` and Git says 1 replica.
+
+Screenshot: [`screenshots/29.png`](screenshots/29.png)
+
+```text
+$ kubectl get deployment tasktracker-backend -n dso202-dev -w      # started first
+$ kubectl scale deployment/tasktracker-backend -n dso202-dev --replicas=3
+deployment.apps/tasktracker-backend scaled
+# watch: replicas went towards 3, then straight back to 1 (1/1)
+```
+
+**Result:** prediction held. Argo CD detected the live `replicas: 3` ≠ Git `replicas: 1` and re-applied Git within seconds — principle 4 (continuously reconciled), setting `selfHeal: true`.
+
+### Drill 2 — drift in staging is reported, not reverted
+
+**Prediction:** scaling the staging backend to 2 will stay at 2; Argo CD will only report `OutOfSync`, because staging has no `automated` block; a manual sync restores 1.
+
+Screenshots: [`screenshots/30.png`](screenshots/30.png) (drift reported), [`screenshots/31.png`](screenshots/31.png) (restored)
+
+```text
+$ kubectl scale deployment/tasktracker-backend -n dso202-staging --replicas=2
+deployment.apps/tasktracker-backend scaled
+$ sleep 20; kubectl get deployment tasktracker-backend -n dso202-staging
+NAME                  READY   UP-TO-DATE   AVAILABLE   AGE
+tasktracker-backend   2/2     2            2           84m
+$ argocd app get tasktracker-staging
+Sync Policy:        Manual
+Sync Status:        OutOfSync from v1.0.0 (9ad2f43)
+Health Status:      Healthy
+$ argocd app diff tasktracker-staging
+===== apps/Deployment dso202-staging/tasktracker-backend ======
+157c157
+<   replicas: 2
+---
+>   replicas: 1
+$ argocd app sync tasktracker-staging
+$ kubectl get deployment tasktracker-backend -n dso202-staging
+NAME                  READY   UP-TO-DATE   AVAILABLE   AGE
+tasktracker-backend   1/1     1            1           95m
+```
+
+**Result:** prediction held. Detection is continuous in both environments, but only an Application with automated sync acts on it; staging's manual policy is the approval gate, so the drift stayed until a person synchronised.
+
+### Drill 3 — removing a file prunes the object
+
+**Prediction:** after `prune-drill.yaml` is removed from Git, Argo CD deletes the ConfigMap because `platform-dev` has `prune: true`; the namespace would survive the removal of its own file because it carries `argocd.argoproj.io/sync-options: Prune=false`.
+
+Screenshots: [`screenshots/32.png`](screenshots/32.png) (created), [`screenshots/33.png`](screenshots/33.png) (pruned)
+
+```text
+$ git add platform/dev/prune-drill.yaml && git commit -m "... add prune-drill ConfigMap" && git push   # 89926f7
+$ kubectl get configmap prune-drill -n dso202-dev
+NAME          DATA   AGE
+prune-drill   1      ...
+$ git rm platform/dev/prune-drill.yaml && git commit -m "... remove prune-drill ConfigMap (expect prune)" && git push   # e9e182c
+$ kubectl get configmap prune-drill -n dso202-dev
+Error from server (NotFound): configmaps "prune-drill" not found
+```
+
+**Result:** prediction held — setting `prune: true`. The `Prune=false` protection on `platform/dev/namespace.yaml` was not tested (as the brief requires): if that file were deleted, Argo CD would report the namespace as extraneous but never delete it, so the workloads and data inside could not be wiped by an accidental file removal.
+
+### Drill 4 — the project rejects a kind it does not permit
+
+**Prediction:** the sync of `tasktracker-dev` will be refused because `ResourceQuota` is not in the `dso202` whitelist; staging is unaffected because it reads the chart from tag `v1.0.0`, which does not contain the new template.
+
+Screenshots: [`screenshots/34.png`](screenshots/34.png) (rejected), [`screenshots/35.png`](screenshots/35.png) (restored)
+
+```text
+$ git add charts/tasktracker/templates/drill-quota.yaml && git commit -m "... add a ResourceQuota to the chart" && git push   # a25c971
+$ argocd app get tasktracker-dev
+Sync Status:        OutOfSync from main (a25c971)
+Message:            one or more synchronization tasks are not valid: resource :ResourceQuota is not permitted in project dso202. Retrying attempt #3 ...
+$ kubectl get resourcequota -n dso202-dev
+NAME           REQUEST                                     ...
+dso202-quota   pods: 3/10, requests.cpu: 250m/2, ...       # only the platform's quota; no drill-quota
+$ git revert --no-edit a25c971 && git push   # 511e306
+$ kubectl get applications -n argocd
+NAME                  SYNC STATUS   HEALTH STATUS
+platform-dev          Synced        Healthy
+platform-staging      Synced        Healthy
+root                  Synced        Healthy
+sealed-secrets        Synced        Healthy
+tasktracker-dev       Synced        Healthy
+tasktracker-staging   Synced        Healthy
+```
+
+**Result:** prediction held. The AppProject is enforced at sync time, whoever commits: the workload chart cannot create a quota (or a Role, Namespace, ...) and so cannot loosen its own limits. Staging stayed `Synced`/`Healthy` throughout because its revision is the immutable tag `v1.0.0`; a change on `main` cannot reach it without a promotion. Recovery was a `git revert`, which keeps both the faulty commit and its undo in history.
+
 ## Task 9
